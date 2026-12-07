@@ -2,7 +2,6 @@
 
 Добавляет снаряжение D&D 5e на лист персонажа Roll20 в один клик. Список предметов взят из статьи dnd.su
 [«Доспехи, Оружие, Снаряжение и Инструменты»](https://dnd.su/articles/inventory/147-armor-arms-equipment-tools/).
-**Вся база встроена в скрипт**: никаких JSON-файлов загружать не нужно, установка — это один файл в Tampermonkey.
 
 Работает с листом **«D&D 5E by Roll20»** (2014, бывший «5th Edition OGL»). Это тот же лист, с которым работает
 [Spell Filler](https://github.com/do-it-with-love/dnd-5e-spell-filler).
