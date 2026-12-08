@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Roll20 D&D 5e Авто-заполнение снаряжения
 // @namespace    https://roll20.net/
-// @version      1.0.0
+// @version      1.1.0
 // @description  Снаряжение D&D 5e (dnd.su) для листа «D&D 5E by Roll20»: доспехи, оружие, снаряжение, инструменты и наборы. Выберите предметы — они добавятся в инвентарь открытого листа.
 // @author       DoItWIthLove
 // @match        https://app.roll20.net/editor
@@ -495,6 +495,9 @@
     #r20ef-panel .ef-row input[type=checkbox]{margin-top:3px}
     #r20ef-panel .ef-info{flex:1;min-width:0}
     #r20ef-panel .ef-name{font-weight:600;color:#fbbf24}
+    #r20ef-panel .ef-price{font-size:13px;font-weight:700;color:#fde68a;white-space:nowrap;margin-top:1px;min-width:56px;text-align:right}
+    #r20ef-panel .ef-price.none{color:#5c5243;font-weight:400}
+    #r20ef-panel .ef-sum{color:#fde68a;margin-left:6px}
     #r20ef-panel .ef-meta{font-size:10px;color:#8c806e;margin-top:1px}
     #r20ef-panel .ef-tag{font-size:9px;padding:1px 5px;border-radius:3px;font-weight:600;margin-left:4px}
     #r20ef-panel .ef-tag.atk{background:#3b1a1a;color:#f87171}
@@ -539,10 +542,41 @@
     } else {
       t.push(it.weight == null ? `вес — (будет ${DEFAULT_WEIGHT})` : `${fmtW(it.weight)} фнт.` + (it.count > 1 ? " за шт." : ""));
     }
-    if (it.cost && it.cost !== "—") t.push(it.cost);
     if (it.propsRu) t.push(it.propsRu);
     else if (it.props && it.kind === "armor") t.push(it.props);
     return t.join(" · ");
+  }
+
+  // ── Цены: 10 мм = 1 см, 10 см = 1 зм. Внутри всё считается в медных монетах. ──
+  const COIN = { "мм": 1, "см": 10, "зм": 100 };
+
+  // "1 500 зм" → { copper: 150000, per: 1 };  "1 зм за (20)" → { copper: 100, per: 20 };  "—" → null
+  function parseCost(cost) {
+    const m = /^([\d\s]+)\s*(мм|см|зм)(?:\s*за\s*\((\d+)\))?/.exec(cost || "");
+    if (!m) return null;
+    return { copper: parseInt(m[1].replace(/\s/g, ""), 10) * COIN[m[2]], per: m[3] ? parseInt(m[3], 10) : 1 };
+  }
+
+  function fmtCoins(copper) {
+    copper = Math.round(copper);
+    const zm = Math.floor(copper / 100), sm = Math.floor((copper % 100) / 10), mm = copper % 10;
+    const parts = [];
+    if (zm) parts.push(`${zm.toLocaleString("ru-RU")} зм`);
+    if (sm) parts.push(`${sm} см`);
+    if (mm) parts.push(`${mm} мм`);
+    return parts.length ? parts.join(" ") : "0 зм";
+  }
+
+  function priceLabel(it) {
+    const c = parseCost(it.cost);
+    if (!c) return "—";
+    return fmtCoins(c.copper) + (c.per > 1 ? ` / ${c.per} шт.` : "");
+  }
+
+  // Стоимость выбранного количества (для боеприпасов цена указана за упаковку).
+  function costOf(it, qty) {
+    const c = parseCost(it.cost);
+    return c ? (c.copper * qty) / c.per : null;
   }
 
   function itemTag(it) {
@@ -656,6 +690,7 @@
             <div><span class="ef-name">${esc(it.name)}</span>${itemTag(it)}</div>
             <div class="ef-meta">${esc(itemMeta(it))}</div>
           </div>
+          <div class="ef-price${parseCost(it.cost) ? "" : " none"}" title="Цена">${esc(priceLabel(it))}</div>
           <input type="number" min="1" class="ef-qty" data-id="${esc(it.id)}" value="${qty}" title="Количество">`;
         listDiv.appendChild(row);
         shown++;
@@ -665,7 +700,14 @@
     }
 
     function updateCount() {
-      countText.textContent = `✦ выбрано: ${selected.size}`;
+      let total = 0, noPrice = 0;
+      for (const [id, qty] of selected) {
+        const c = costOf(BY_ID[id], qty);
+        if (c == null) noPrice++; else total += c;
+      }
+      countText.innerHTML = `✦ выбрано: ${selected.size}` + (selected.size
+        ? `<span class="ef-sum">· ${fmtCoins(total)}</span>` + (noPrice ? ` <span style="font-weight:400;color:#8c806e">(без цены: ${noPrice})</span>` : "")
+        : "");
       goBtn.disabled = selected.size === 0;
       onlySelBtn.textContent = onlySelected ? "Показать все" : "Только выбранные";
     }
@@ -684,6 +726,13 @@
         row.querySelector('input[type="checkbox"]').checked = true;
       }
       updateCount();
+    });
+
+    listDiv.addEventListener("input", (e) => {
+      const t = e.target;
+      if (!t.classList.contains("ef-qty") || !selected.has(t.dataset.id)) return;
+      const qty = parseInt(t.value, 10);
+      if (qty >= 1) { selected.set(t.dataset.id, qty); updateCount(); }
     });
 
     catsDiv.addEventListener("change", () => { gmSet("cats", activeCats()); render(); });
